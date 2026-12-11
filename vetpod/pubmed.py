@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import time
 import xml.etree.ElementTree as ET
+from datetime import timedelta
 from dataclasses import dataclass, field, asdict
 
 import requests
@@ -98,10 +99,16 @@ class PubMedClient:
         r.raise_for_status()
         return r
 
-    def search(self, query: str, days_back: int, retmax: int = 1000) -> list[str]:
-        """PMID des articles entrés dans PubMed pendant les `days_back` derniers jours."""
-        r = self._get("esearch.fcgi", term=query, datetype="edat", reldate=days_back,
-                      retmax=retmax, retmode="json")
+    def search(self, query: str, days_back: int, retmax: int = 1000, end=None) -> list[str]:
+        """PMID des articles entrés dans PubMed pendant les `days_back` jours précédant `end`
+        (date du jour si `end` est None)."""
+        if end is None:
+            window = {"reldate": days_back}
+        else:
+            start = end - timedelta(days=days_back)
+            window = {"mindate": f"{start:%Y/%m/%d}", "maxdate": f"{end:%Y/%m/%d}"}
+        r = self._get("esearch.fcgi", term=query, datetype="edat", retmax=retmax,
+                      retmode="json", **window)
         return r.json()["esearchresult"].get("idlist", [])
 
     def fetch(self, pmids: list[str]) -> list[Article]:

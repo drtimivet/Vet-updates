@@ -55,10 +55,12 @@ def update_feed(pub: Path, pod: dict, meta: dict, articles, mp3: Path | None, du
     """Ajoute l'épisode à episodes.json puis régénère feed.xml et index.html."""
     db_path = pub / "episodes.json"
     episodes = json.loads(db_path.read_text()) if db_path.exists() else []
+    previous = next((e for e in episodes if e["id"] == meta["id"]), None)
     episodes = [e for e in episodes if e["id"] != meta["id"]]
     episodes.append({
         "id": meta["id"], "number": meta["number"], "title": meta["title"], "week": meta["week"],
-        "date": format_datetime(datetime.now(timezone.utc)),
+        # un épisode regénéré garde sa date de publication d'origine (ordre du flux RSS)
+        "date": previous["date"] if previous else format_datetime(datetime.now(timezone.utc)),
         "audio": mp3.name if mp3 else None, "size": mp3.stat().st_size if mp3 else 0,
         "duration": duration, "notes_html": show_notes_html(meta, articles),
         "notes_page": f"{meta['id']}.html",

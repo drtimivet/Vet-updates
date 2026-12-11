@@ -36,6 +36,9 @@ def main(argv=None):
     ap.add_argument("--config", default=str(ROOT / "config.yaml"))
     ap.add_argument("--sources", default=str(ROOT / "sources.yaml"))
     ap.add_argument("--days", type=int)
+    ap.add_argument("--date", type=date.fromisoformat,
+                    help="date de fin de la période (AAAA-MM-JJ) pour regénérer un épisode passé ; "
+                         "l'épisode de la même semaine ISO est remplacé")
     ap.add_argument("--no-audio", action="store_true")
     ap.add_argument("--no-llm", action="store_true")
     ap.add_argument("--from-xml", help="fichier XML PubMed local (test hors ligne)")
@@ -61,7 +64,7 @@ def main(argv=None):
         print(f"[1/5] {len(articles)} articles lus depuis {args.from_xml}")
     else:
         client = PubMedClient(s.get("ncbi_api_key", ""), s.get("ncbi_email", ""))
-        pmids = client.search(query, days)
+        pmids = client.search(query, days, end=args.date)
         print(f"[1/5] PubMed : {len(pmids)} articles sur {days} jours")
         articles = client.fetch(pmids) if pmids else []
 
@@ -90,7 +93,7 @@ def main(argv=None):
     except FatalLLMError as e:
         sys.exit(f"ERREUR : {e}")
 
-    today = date.today()
+    today = args.date or date.today()
     start = today - timedelta(days=days)
     iso = today.isocalendar()
     db = pub / "episodes.json"
