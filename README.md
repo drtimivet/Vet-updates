@@ -32,6 +32,12 @@ Résultats : `docs/` (mp3, `feed.xml`, `index.html`, notes) et `work/` (script, 
 5. Le workflow `.github/workflows/weekly.yml` tourne chaque lundi matin (bouton *Run workflow* pour tester).
 6. Soumettez `https://<utilisateur>.github.io/<dépôt>/feed.xml` à Apple Podcasts Connect / Spotify for Creators, ou abonnez-vous directement à ce flux dans votre application de podcast.
 
+## Alerte quand la clé API expire
+
+Le workflow `.github/workflows/key-check.yml` vérifie la clé chaque samedi (et `weekly.yml` la revérifie le lundi avant de générer l'épisode). Si l'API refuse la clé (expirée, révoquée, absente), une issue « ⚠️ Clé API Anthropic à renouveler » est ouverte et assignée au propriétaire du dépôt : GitHub vous envoie une notification. Elle se ferme toute seule au contrôle suivant qui réussit.
+
+Pour être prévenu **avant** l'expiration (14 jours avant, réglable avec `KEY_WARN_DAYS`), ajoutez le secret facultatif `ANTHROPIC_ADMIN_KEY` (clé Admin API de la console Claude) : le contrôle lit alors la date `expires_at` de votre clé. La console Claude envoie aussi un e-mail au créateur d'une clé à l'approche de son expiration.
+
 ## Personnalisation
 
 - `sources.yaml` : ajouter/retirer des revues (titre abrégé NLM), changer leur rang.
