@@ -21,7 +21,7 @@ import yaml
 from . import audio, publish
 from .pubmed import PubMedClient, build_query, parse_pubmed_xml
 from .selection import process
-from .writer import Writer
+from .writer import FatalLLMError, Writer
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -79,10 +79,16 @@ def main(argv=None):
     llm_cfg = dict(cfg["llm"])
     if args.no_llm:
         llm_cfg["enabled"] = False
-    w = Writer(llm_cfg)
+    try:
+        w = Writer(llm_cfg)
+    except FatalLLMError as e:
+        sys.exit(f"ERREUR : {e}")
     print(f"[3/5] Rédaction ({'Claude ' + w.model if w.enabled else 'mode sans IA'})")
-    for a in selected:
-        a.summary = w.summarize(a)
+    try:
+        for a in selected:
+            a.summary = w.summarize(a)
+    except FatalLLMError as e:
+        sys.exit(f"ERREUR : {e}")
 
     today = date.today()
     start = today - timedelta(days=days)
@@ -95,7 +101,10 @@ def main(argv=None):
     meta = {"id": ep_id, "number": number, "week": week,
             "title": f"Épisode {number} — Veille vétérinaire du {week}"}
 
-    segments = w.script(selected, number, week, llm_cfg.get("target_minutes", 20))
+    try:
+        segments = w.script(selected, number, week, llm_cfg.get("target_minutes", 20))
+    except FatalLLMError as e:
+        sys.exit(f"ERREUR : {e}")
     hosts = w.hosts
     script_txt = "\n\n".join(f"{hosts[sg['speaker'] % len(hosts)].upper()} : {sg['text']}" for sg in segments)
     (work / f"{ep_id}-script.txt").write_text(script_txt, encoding="utf-8")
