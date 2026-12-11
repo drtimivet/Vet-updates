@@ -21,7 +21,7 @@ import yaml
 from . import audio, publish
 from .pubmed import PubMedClient, build_query, parse_pubmed_xml
 from .selection import process
-from .writer import Writer
+from .writer import FatalLLMError, Writer
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -36,6 +36,9 @@ def main(argv=None):
     ap.add_argument("--config", default=str(ROOT / "config.yaml"))
     ap.add_argument("--sources", default=str(ROOT / "sources.yaml"))
     ap.add_argument("--days", type=int)
+    ap.add_argument("--date", type=date.fromisoformat,
+                    help="date de fin de la période (AAAA-MM-JJ) pour regénérer un épisode passé ; "
+                         "l'épisode de la même semaine ISO est remplacé")
     ap.add_argument("--no-audio", action="store_true")
     ap.add_argument("--no-llm", action="store_true")
     ap.add_argument("--from-xml", help="fichier XML PubMed local (test hors ligne)")
@@ -61,7 +64,7 @@ def main(argv=None):
         print(f"[1/5] {len(articles)} articles lus depuis {args.from_xml}")
     else:
         client = PubMedClient(s.get("ncbi_api_key", ""), s.get("ncbi_email", ""))
-        pmids = client.search(query, days)
+        pmids = client.search(query, days, end=args.date)
         print(f"[1/5] PubMed : {len(pmids)} articles sur {days} jours")
         articles = client.fetch(pmids) if pmids else []
 
@@ -79,12 +82,18 @@ def main(argv=None):
     llm_cfg = dict(cfg["llm"])
     if args.no_llm:
         llm_cfg["enabled"] = False
-    w = Writer(llm_cfg)
+    try:
+        w = Writer(llm_cfg)
+    except FatalLLMError as e:
+        sys.exit(f"ERREUR : {e}")
     print(f"[3/5] Rédaction ({'Claude ' + w.model if w.enabled else 'mode sans IA'})")
-    for a in selected:
-        a.summary = w.summarize(a)
+    try:
+        for a in selected:
+            a.summary = w.summarize(a)
+    except FatalLLMError as e:
+        sys.exit(f"ERREUR : {e}")
 
-    today = date.today()
+    today = args.date or date.today()
     start = today - timedelta(days=days)
     iso = today.isocalendar()
     db = pub / "episodes.json"
@@ -95,7 +104,10 @@ def main(argv=None):
     meta = {"id": ep_id, "number": number, "week": week,
             "title": f"Épisode {number} — Veille vétérinaire du {week}"}
 
-    segments = w.script(selected, number, week, llm_cfg.get("target_minutes", 20))
+    try:
+        segments = w.script(selected, number, week, llm_cfg.get("target_minutes", 20))
+    except FatalLLMError as e:
+        sys.exit(f"ERREUR : {e}")
     hosts = w.hosts
     script_txt = "\n\n".join(f"{hosts[sg['speaker'] % len(hosts)].upper()} : {sg['text']}" for sg in segments)
     (work / f"{ep_id}-script.txt").write_text(script_txt, encoding="utf-8")

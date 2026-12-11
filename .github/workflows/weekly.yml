@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "0 5 * * 1"   # chaque lundi à 05:00 UTC
   workflow_dispatch:
+    inputs:
+      date:
+        description: "Regénérer un épisode passé : date de fin de période (AAAA-MM-JJ). Vide = cette semaine."
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -23,11 +28,14 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           NCBI_API_KEY: ${{ secrets.NCBI_API_KEY }}
-        run: python -m vetpod run
+          EPISODE_DATE: ${{ github.event.inputs.date }}
+        run: python -m vetpod run ${EPISODE_DATE:+--date "$EPISODE_DATE"}
       - name: Publier
+        env:
+          EPISODE_DATE: ${{ github.event.inputs.date }}
         run: |
           git config user.name "vetpod-bot"
           git config user.email "vetpod-bot@users.noreply.github.com"
           git add docs
-          git diff --cached --quiet || git commit -m "Épisode du $(date +%F)"
+          git diff --cached --quiet || git commit -m "Épisode du ${EPISODE_DATE:-$(date +%F)}"
           git push

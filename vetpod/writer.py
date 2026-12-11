@@ -63,15 +63,33 @@ Renvoie : {{"segments": [{{"speaker": <index de l'animateur, 0{speaker_hint}>, "
 Un segment = une prise de parole (2 à 6 phrases)."""
 
 
+class FatalLLMError(RuntimeError):
+    """Erreur qui touchera tous les appels (clé API invalide, modèle inconnu...) :
+    on arrête l'épisode plutôt que de publier un épisode non traduit en mode de secours."""
+
+
 class Writer:
     def __init__(self, cfg: dict):
         self.cfg = cfg
-        self.enabled = cfg.get("enabled", True) and bool(os.getenv("ANTHROPIC_API_KEY"))
+        self.enabled = cfg.get("enabled", True)
         self.model = cfg.get("model", "claude-sonnet-5-5")
         self.hosts = cfg.get("host_names", ["Claire", "Thomas"])[: max(1, cfg.get("hosts", 1))]
         if self.enabled:
+            if not os.getenv("ANTHROPIC_API_KEY"):
+                raise FatalLLMError(
+                    "ANTHROPIC_API_KEY absente alors que llm.enabled = true. Ajoutez la clé "
+                    "(secret GitHub ANTHROPIC_API_KEY) ou lancez explicitement avec --no-llm.")
             import anthropic
             self.client = anthropic.Anthropic()
+            # Erreurs non transitoires : inutile de continuer, chaque appel échouera pareil.
+            self._fatal = (anthropic.AuthenticationError, anthropic.PermissionDeniedError,
+                           anthropic.NotFoundError)
+
+    def _raise_if_fatal(self, e: Exception) -> None:
+        if isinstance(e, self._fatal):
+            raise FatalLLMError(
+                f"appel à Claude refusé ({e}). Vérifiez la clé ANTHROPIC_API_KEY (secret GitHub) "
+                f"et le modèle « {self.model} » dans config.yaml. Épisode non publié.") from e
 
     # ---------- appels LLM ----------
     def _ask_json(self, system: str, user: str, max_tokens: int) -> dict:
@@ -91,7 +109,8 @@ class Writer:
             s = self._ask_json(SUMMARY_SYSTEM, SUMMARY_USER.format(
                 journal=a.journal, date=a.pub_date, species=", ".join(a.species), evidence=a.evidence,
                 disciplines=disc, discipline=a.discipline, title=a.title, abstract=a.abstract), 3000)
-        except Exception as e:  # robustesse : un échec n'arrête pas l'épisode
+        except Exception as e:  # robustesse : un échec ponctuel n'arrête pas l'épisode
+            self._raise_if_fatal(e)
             print(f"  ! résumé IA impossible pour PMID {a.pmid} ({e}) — mode de secours")
             return fallback_summary(a)
         if s.get("discipline") in DISCIPLINES:
@@ -129,6 +148,7 @@ class Writer:
                 s["speaker"] = int(s.get("speaker", 0)) % len(self.hosts)
             return segs
         except Exception as e:
+            self._raise_if_fatal(e)
             print(f"  ! script IA impossible ({e}) — mode de secours")
             return fallback_script(groups, episode, week, self.hosts)
 
